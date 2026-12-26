@@ -250,8 +250,7 @@ internal static class WirelessReceiverConfiguration
         return BackendOptions.First(option => option.Backend == normalized);
     }
 
-    internal static bool SupportsMediaCast(WirelessReceiverBackend backend) =>
-        true; // The dedicated video receiver is independent of the mirror backend.
+    internal static bool SupportsMediaCast(WirelessReceiverBackend backend) => false; // The dedicated video receiver is independent of the mirror backend.
 
     internal static bool RequiresOriginalQualityWarning(WirelessDisplayProfile profile) =>
         profile.Id is "maximum" or "maximum-ipad" or "maximum-ipad-pro" || profile.NativeDisplay is not null;

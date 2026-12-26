@@ -121,7 +121,6 @@
                                 <TextBlock Text="{DynamicResource IpaSigningMode}" Style="{StaticResource IpaFieldLabel}" Margin="0,4,0,4"/>
                                 <ComboBox x:Name="SigningMode" Style="{StaticResource IpaPicker}" SelectedIndex="0" SelectionChanged="ModeChanged"
                                           AutomationProperties.Name="{DynamicResource IpaSigningMode}">
-                                    <ComboBoxItem Content="{DynamicResource IpaModeAppleId}" Tag="apple_id"/>
                                     <ComboBoxItem Content="{DynamicResource IpaModeP12}" Tag="p12"/>
                                     <ComboBoxItem Content="{DynamicResource IpaModePem}" Tag="pem"/>
                                 </ComboBox>

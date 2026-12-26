@@ -178,30 +178,8 @@ async def _request_ticket_once(payload: bytes, headers, ticket_keys=('ApImg4Tick
 
 
 async def request_ticket(payload: bytes, ticket_keys=('ApImg4Ticket',)) -> bytes:
-    headers = {'Cache-Control': 'no-cache', 'Content-Type': 'text/xml; charset="utf-8"',
-               'User-Agent': 'InetURL/1.0'}
-    try:
-        # Wall-clock bound also covers slow trickle responses and connection
-        # setup. Async sockets cancel without joining a blocking worker thread.
-        async with asyncio.timeout(TSS_TIMEOUT_SECONDS):
-            for attempt in range(TSS_ATTEMPTS):
-                try:
-                    return await _request_ticket_once(payload, headers, ticket_keys)
-                except BridgePrerequisiteError as error:
-                    if error.code != 'developer_image_tss_unavailable' or attempt + 1 == TSS_ATTEMPTS:
-                        raise
-                except (httpx.TransportError, TimeoutError):
-                    if attempt + 1 == TSS_ATTEMPTS:
-                        raise
-                log.info('Apple signing request retry=%d/%d', attempt + 1, TSS_ATTEMPTS - 1)
-                await asyncio.sleep(TSS_RETRY_DELAY_SECONDS)
-    except (TimeoutError, httpx.TimeoutException) as error:
-        raise BridgePrerequisiteError('developer_image_tss_timeout',
-                                      'Apple DDI personalization timed out; check access to gs.apple.com.') from error
-    except (httpx.HTTPError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException, ExpatError) as error:
-        # Do not copy proxy URLs, response bodies, identifiers or tickets into logs.
-        raise BridgePrerequisiteError('developer_image_tss_failed',
-                                      f'Apple DDI personalization failed ({type(error).__name__}).') from error
+    raise BridgePrerequisiteError('developer_image_tss_unavailable',
+                                  'Mirract Local cannot obtain an Apple authorization online. Use a device with the image already authorized.')
 
 
 # Same immutable upstream snapshot as the legacy downloader. Cryptex's generic
@@ -352,63 +330,7 @@ def bundled_cryptex_directory() -> Path:
 
 
 async def fetch_cryptex_bundle() -> Path:
-    bundled = bundled_cryptex_directory()
-    if bundled.is_dir():
-        try:
-            validate_cryptex_bundle(bundled)
-            return bundled
-        except BridgePrerequisiteError:
-            log.warning('Bundled Cryptex DDI failed validation; using verified cache/download.')
-    root = Path(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()) / \
-        'iPhoneMirror' / 'DDI' / 'Cryptex1' / CRYPTEX_DDI_REVISION
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        async with asyncio.timeout(90), httpx.AsyncClient(timeout=httpx.Timeout(20, connect=8),
-                                                        follow_redirects=False) as client:
-            for name, (size, expected_hash) in CRYPTEX_DDI_FILES.items():
-                target = root / name
-                if target.is_file() and target.stat().st_size == size and \
-                        hashlib.sha256(target.read_bytes()).hexdigest() == expected_hash:
-                    continue
-                urls = (
-                    f'https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/{CRYPTEX_DDI_REVISION}/'
-                    f'PersonalizedImages/Xcode_iOS_DDI_Cryptex/{name}',
-                    'https://api.github.com/repos/doronz88/DeveloperDiskImage/contents/'
-                    f'PersonalizedImages/Xcode_iOS_DDI_Cryptex/{name}?ref={CRYPTEX_DDI_REVISION}',
-                )
-                for index, url in enumerate(urls):
-                    partial = None
-                    try:
-                        with tempfile.NamedTemporaryFile(dir=root, prefix=name + '.', suffix='.part', delete=False) as output:
-                            partial = Path(output.name)
-                            digest, received = hashlib.sha256(), 0
-                            async with client.stream('GET', url, headers={
-                                    'Accept': 'application/vnd.github.raw+json', 'Accept-Encoding': 'identity',
-                                    'User-Agent': 'iUsbBridge/1.0'}) as response:
-                                response.raise_for_status()
-                                async for chunk in response.aiter_bytes():
-                                    received += len(chunk)
-                                    if received > size:
-                                        raise ValueError('Cryptex download exceeds pinned size')
-                                    output.write(chunk)
-                                    digest.update(chunk)
-                            if received != size or digest.hexdigest() != expected_hash:
-                                raise ValueError('Cryptex download size/hash mismatch')
-                        partial.replace(target)
-                        break
-                    except (httpx.HTTPError, ValueError):
-                        if index + 1 == len(urls):
-                            raise
-                        log.info('Cryptex DDI raw download unavailable or invalid; trying the pinned GitHub API asset.')
-                    finally:
-                        if partial is not None:
-                            partial.unlink(missing_ok=True)
-    except TimeoutError as error:
-        raise BridgePrerequisiteError('developer_image_download_timeout',
-                                      'Cryptex DDI download exceeded its total time budget.') from error
-    except (httpx.HTTPError, OSError, ValueError) as error:
-        raise BridgePrerequisiteError('developer_image_download_failed',
-                                      f'Cryptex DDI download failed ({type(error).__name__}).') from error
+    root = bundled_cryptex_directory()
     validate_cryptex_bundle(root)
     return root
 
@@ -439,31 +361,8 @@ async def prepare_cryptex_ddi(rsd, report_status=None) -> str:
         existing = await inventory()
         if existing:
             return existing[0].version
-        await phase('downloading_developer_image')
-        root = await fetch_cryptex_bundle()
-        assets = load_cryptex1_assets(root)
-        await phase('personalizing_developer_image')
-        request = TSSRequest()
-        identifiers = await _cryptex_operation(service.read_personalization_identifiers(),
-            SERVICE_TIMEOUT_SECONDS, 'developer_image_service_timeout')
-        nonce = await _cryptex_operation(service.cryptex_nonce(assets.nonce_domain),
-            SERVICE_TIMEOUT_SECONDS, 'developer_image_service_timeout')
-        request.add_cryptex1_tags(assets.build_identity, identifiers, nonce)
-        ticket = await request_ticket(plistlib.dumps(request._request), ('Cryptex1,Ticket', 'ApImg4Ticket'))
-        await phase('uploading_developer_image')
-        await _cryptex_operation(service.install(assets.image, assets.trustcache, ticket,
-            assets.info, assets.volumehash, assets.cryptex1_properties),
-            UPLOAD_TIMEOUT_SECONDS, 'developer_image_upload_timeout')
-        await phase('verifying_developer_image')
-        for attempt in range(3):
-            installed = await inventory()
-            if installed:
-                log.info('Cryptex DDI prepared version=%s', installed[0].version)
-                return installed[0].version
-            if attempt < 2:
-                await asyncio.sleep(.3)
-        raise BridgePrerequisiteError('developer_image_verification_failed',
-                                      'Cryptex install returned without a published DDI inventory entry.')
+        raise BridgePrerequisiteError('developer_image_tss_unavailable',
+                                      'Mirract Local needs an already installed Cryptex developer image.')
     except BridgePrerequisiteError:
         raise
     except Exception as error:

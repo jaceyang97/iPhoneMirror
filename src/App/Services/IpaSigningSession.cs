@@ -39,6 +39,12 @@ internal sealed class IpaSigningSession : IIpaSigningSession
 
     public async Task<JsonElement> RequestAsync(object request, CancellationToken cancellation)
     {
+        var command = JsonSerializer.SerializeToElement(request);
+        var action = command.GetProperty("action").GetString();
+        if (action is not ("inspect" or "sign" or "validate_identity") ||
+            (action != "inspect" && (!command.TryGetProperty("mode", out var mode) ||
+                mode.GetString() is not ("p12" or "pem"))))
+            throw new AutomationException("IPA_OFFLINE_ONLY", "Mirract Local requires a local signing certificate and profile.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromMinutes(8));
         await _gate.WaitAsync(deadline.Token);
@@ -53,7 +59,7 @@ internal sealed class IpaSigningSession : IIpaSigningSession
                 _worker = OwnedBridgeProcess.Start(start);
                 _errors = DrainErrorsAsync(_worker.Error);
             }
-            await _worker.Input.WriteLineAsync(JsonSerializer.Serialize(request)).WaitAsync(deadline.Token);
+            await _worker.Input.WriteLineAsync(command.GetRawText()).WaitAsync(deadline.Token);
             var line = await _worker.Output.ReadLineAsync(deadline.Token);
             if (line is null || line.Length > 2 * 1024 * 1024)
                 throw new AutomationException("IPA_RUNTIME_UNAVAILABLE", LocalizationService.Get("IpaRuntimeUnavailable"));

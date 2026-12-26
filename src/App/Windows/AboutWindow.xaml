@@ -163,7 +163,7 @@
                                 <ColumnDefinition Width="12"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border x:Name="UpdateSettingsCard" Style="{StaticResource AboutInfoCard}">
+                            <Border x:Name="UpdateSettingsCard" Style="{StaticResource AboutInfoCard}" Visibility="Collapsed">
                                 <StackPanel>
                                     <DockPanel LastChildFill="True">
                                         <ui:SymbolIcon DockPanel.Dock="Left" Symbol="ArrowDownload20" FontSize="19"

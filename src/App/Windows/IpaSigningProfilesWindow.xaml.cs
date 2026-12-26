@@ -31,7 +31,7 @@ public partial class IpaSigningProfilesWindow : IPhoneMirror.UI.Controls.Rounded
     private IpaSigningAttachment[] _profiles = [];
     private (string Email, string Server)? _challenge;
     private bool _updating, _closePending;
-    private string Mode => (SigningMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "apple_id";
+    private string Mode => (SigningMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "p12";
     internal Func<string, string, bool> ConfirmOperation { get; set; }
 
     internal IpaSigningProfilesWindow(IpaSigningProfileStore store, IEnumerable<IpaProfileDevice> connected,
@@ -53,7 +53,7 @@ public partial class IpaSigningProfilesWindow : IPhoneMirror.UI.Controls.Rounded
         };
         try
         {
-            _saved = _store.Load();
+            _saved = _store.Load().Where(profile => profile.Mode != "apple_id").ToArray();
             var devices = connected.Concat(_saved.Select(profile => new IpaProfileDevice(profile.DeviceId, profile.DeviceName)))
                 .Where(device => IpaSigningProfile.CanBind(device.Id))
                 .DistinctBy(device => AppleDeviceIdentity.Key(device.Id), StringComparer.OrdinalIgnoreCase).ToArray();
@@ -167,7 +167,7 @@ public partial class IpaSigningProfilesWindow : IPhoneMirror.UI.Controls.Rounded
         UpdateCloseActions();
         DeleteButton.Visibility = profile is null ? Visibility.Collapsed : Visibility.Visible;
         ProfileName.Text = profile?.Name ?? "";
-        SigningMode.SelectedIndex = profile?.Mode switch { "p12" => 1, "pem" => 2, _ => 0 };
+        SigningMode.SelectedIndex = profile?.Mode == "pem" ? 1 : 0;
         AppleId.Text = profile?.Email ?? "";
         AnisetteServer.Text = profile?.AnisetteServer ?? "";
         CertificatePassword.Password = profile?.CertificatePassword ?? "";
@@ -363,7 +363,7 @@ public partial class IpaSigningProfilesWindow : IPhoneMirror.UI.Controls.Rounded
 
     private void RefreshAfterSave(Guid selection)
     {
-        _saved = _store.Load();
+        _saved = _store.Load().Where(profile => profile.Mode != "apple_id").ToArray();
         _updating = true;
         try { ShowDeviceProfiles(selection); }
         finally { _updating = false; }

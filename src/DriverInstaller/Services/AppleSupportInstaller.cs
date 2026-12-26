@@ -968,7 +968,12 @@ internal sealed class AppleSupportInstaller(DeviceCatalog catalog)
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(20) };
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectCallback = (_, _) => throw new HttpRequestException(
+                "Mirract Local uses Apple device support already installed on this computer.")
+        }) { Timeout = TimeSpan.FromMinutes(20) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("iPhoneMirror.Driver/1.0");
         return client;
     }

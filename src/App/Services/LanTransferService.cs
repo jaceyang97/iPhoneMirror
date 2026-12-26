@@ -63,7 +63,7 @@ internal sealed class LanTransferService : IAsyncDisposable
         .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address)
         .Where(IsPrivateAddress).Distinct().ToArray();
 
-    private static bool IsPrivateAddress(IPAddress address)
+    internal static bool IsPrivateAddress(IPAddress address)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork) return false;
         var b = address.GetAddressBytes();

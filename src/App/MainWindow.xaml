@@ -2469,7 +2469,7 @@
                                                    AutomationProperties.LiveSetting="Polite"/>
                                     </StackPanel>
                                 </Border>
-                                <Border x:Name="NetworkProxySettingsCard" Style="{StaticResource ControlSectionCard}">
+                                <Border x:Name="NetworkProxySettingsCard" Style="{StaticResource ControlSectionCard}" Visibility="Collapsed">
                                     <StackPanel>
                                         <TextBlock Text="{DynamicResource NetworkProxyTitle}" Style="{StaticResource ControlSectionTitle}"/>
                                         <TextBlock Text="{DynamicResource NetworkProxyModeLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>

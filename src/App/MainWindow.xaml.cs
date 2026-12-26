@@ -3262,8 +3262,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 _viewModel.AddUiLog(LocalizationService.Get("MediaCastStopped"));
                 break;
             case MediaCastCommand.Play:
-                PlayMediaCast(request);
-                _viewModel.AddUiLog(LocalizationService.Get("MediaCastPlayReceived"));
+                _viewModel.AddUiLog("Mirract Local supports screen mirroring. Media URL handoff is disabled.");
                 break;
             case MediaCastCommand.Pause:
                 if (_mediaCastActive)

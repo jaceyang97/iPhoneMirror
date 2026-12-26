@@ -1499,8 +1499,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _mediaOutputCapabilities.Supports(MediaOutputKind.Rtmp);
     public bool CanStreamSrt =>
         _mediaOutputCapabilities.Supports(MediaOutputKind.Srt);
-    public bool CanStreamWhip =>
-        _mediaOutputCapabilities.Supports(MediaOutputKind.Whip);
+    public bool CanStreamWhip => false;
     public bool CanUseVirtualCamera => CanStartMediaOutput && !AnyMediaOutputRunning &&
         (!IsMediaCastSelected || _mediaCastVideoFrameProvider is not null) &&
         _virtualCameraCapabilities.BackendAvailable &&
@@ -7973,6 +7972,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (kind is MediaOutputKind.Recording)
             return (false, LocalizationService.Get("MediaOutputInvalidProtocol"));
+        if (kind == MediaOutputKind.Whip ||
+            !Uri.TryCreate(destination, UriKind.Absolute, out var address) ||
+            !System.Net.IPAddress.TryParse(address.IdnHost.Trim('[', ']'), out var ip) ||
+            !(System.Net.IPAddress.IsLoopback(ip) || LanTransferService.IsPrivateAddress(ip)))
+            return (false, "Mirract Local streams only to a private IPv4 address or loopback over RTMP or SRT.");
         var request = new MediaOutputRequest(kind, destination,
             width, height, frameRate, bitrateKbps, authorization, microphoneDevice);
         return await StartMediaOutputAsync(request);

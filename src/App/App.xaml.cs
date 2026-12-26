@@ -24,7 +24,6 @@ public partial class App : Application
     private SingleInstanceCoordinator? _singleInstanceCoordinator;
     private CompactLaunchChannel? _compactLaunchChannel;
     private int _remoteShutdownRequested;
-    private bool _startupUpdateCheckStarted;
     private bool _settingsSessionStarted;
     private bool _settingsReadFailed;
 
@@ -166,7 +165,7 @@ public partial class App : Application
     {
         UpdateSettings = _settingsStore.Load(out _settingsReadFailed, persistMigrations: primaryInstance);
         LocalizationService.Initialize(UpdateSettings.Language, primaryInstance ? SaveLanguagePreference : null);
-        AppProxyPolicy.Apply(UpdateSettings.NetworkProxy);
+        AppProxyPolicy.Apply(new AppProxySettings { Mode = AppProxyMode.Direct });
         RefreshInterfaceDescriptionVisibility();
         ThemeService.Apply(UpdateSettings.Theme);
         _settingsSessionStarted = primaryInstance;
@@ -202,42 +201,10 @@ public partial class App : Application
         else
             MainWindow?.Show();
         if (startProjection && MainWindow is MainWindow readyWindow) readyWindow.StartAfterSetup();
-        _ = CheckForStartupUpdatesAsync();
     }
 
-    private async Task CheckForStartupUpdatesAsync()
-    {
-        if (_startupUpdateCheckStarted || !UpdateSettings.CheckOnStartup || LaunchOptions.Enabled) return;
-        _startupUpdateCheckStarted = true;
-        try
-        {
-            // Let the initial window or tray icon settle without depending on
-            // ContentRendered, which never fires for a hidden workspace.
-            await System.Windows.Threading.Dispatcher.Yield(
-                System.Windows.Threading.DispatcherPriority.Background);
-            var release = await CheckForUpdatesAsync(manual: false);
-            if (release is not null && MainWindow is not null && !Dispatcher.HasShutdownStarted)
-                ShowUpdateWindow(release, MainWindow, UpdateSettings.AutoDownload);
-        }
-        catch (Exception error)
-        {
-            // Startup update checks are best-effort and never block mirroring.
-            DiagnosticLogger.Exception("updater", "startup_check_failed", error);
-        }
-    }
-
-    internal async Task<ReleaseInfo?> CheckForUpdatesAsync(bool manual,
-        CancellationToken cancellationToken = default)
-    {
-        var settings = UpdateSettings.Clone();
-        if (manual && !settings.NotifyStableReleases &&
-            !settings.NotifyPrereleaseReleases)
-            settings.NotifyStableReleases = true;
-        var release = await ReleaseClient.GetLatestAsync(settings, cancellationToken);
-        if (release is null || release.Version <= VersionManager.Current)
-            return null;
-        return release;
-    }
+    internal Task<ReleaseInfo?> CheckForUpdatesAsync(bool manual,
+        CancellationToken cancellationToken = default) => Task.FromResult<ReleaseInfo?>(null);
 
     internal void ShowAboutWindow(Window owner, MainViewModel mainViewModel,
         bool showDiagnostics = false)

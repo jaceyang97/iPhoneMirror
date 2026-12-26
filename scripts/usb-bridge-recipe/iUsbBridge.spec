@@ -92,7 +92,7 @@ a = Analysis(
     runtime_hooks=[],
     # Artwork test dependencies may be installed in the build environment.
     # Keep those and optional image formatting out of the HID runtime.
-    excludes=['pytest', 'IPython', 'jedi', 'frida', 'py_spy', 'pygments.formatters.img',
+    excludes=['ipaside_engine.provision', 'ipaside_engine.gsa', 'ipaside_engine.developer', 'ipaside_engine.anisette_worker', 'ipaside_engine.anisette_remote', 'ipaside_engine.anisette', 'pytest', 'IPython', 'jedi', 'frida', 'py_spy', 'pygments.formatters.img',
               'PIL', 'numpy', 'scipy'],
     noarchive=False,
 )

@@ -29,11 +29,11 @@
     <AssemblyVersion>1.8.5.0</AssemblyVersion>
     <FileVersion>1.8.5.0</FileVersion>
     <Authors>RayrenSX</Authors>
-    <Product>Mirract</Product>
+    <Product>Mirract Local</Product>
     <AssemblyTitle>$(Product)</AssemblyTitle>
     <Description>Low-latency iPhone screen mirroring for Windows over USB and AirPlay.</Description>
     <Copyright>Copyright (c) 2026 RayrenSX</Copyright>
-    <RepositoryUrl>https://github.com/RayrenSX/iPhoneMirror</RepositoryUrl>
+    <RepositoryUrl>https://github.com/jaceyang97/iPhoneMirror</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/RayrenSX/iPhoneMirror</PackageProjectUrl>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>

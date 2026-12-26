@@ -74,9 +74,9 @@ internal sealed class UpdateSettings
     public Services.Automation.AutomationSettings AutomationApi { get; set; } = new();
     public Dictionary<string, DeviceVideoPreferences> DeviceVideoPreferences { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public KeyboardMappingSettings KeyboardMapping { get; set; } = new();
-    public bool CheckOnStartup { get; set; } = true;
+    public bool CheckOnStartup { get; set; }
     public bool AutoDownload { get; set; }
-    public bool AllowMirrorFallback { get; set; } = true;
+    public bool AllowMirrorFallback { get; set; }
     public bool NotifyStableReleases { get; set; } = true;
     public bool NotifyPrereleaseReleases { get; set; } = true;
     public AppTheme Theme { get; set; } = AppTheme.System;
@@ -330,7 +330,7 @@ internal sealed class UpdateSettingsStore
 
     internal static string UserDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "iPhoneMirror");
+        "MirractLocal");
 
     internal UpdateSettingsStore(string? path = null)
     {

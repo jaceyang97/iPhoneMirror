@@ -281,7 +281,12 @@ internal sealed class GitHubReleaseClient : IDisposable
     internal GitHubReleaseClient(HttpClient? httpClient = null, string? downloadRoot = null)
     {
         _ownsClient = httpClient is null;
-        _httpClient = httpClient ?? new HttpClient();
+        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectCallback = (_, _) => throw new HttpRequestException(
+                "Online updates and component downloads are disabled in Mirract Local.")
+        });
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("iPhoneMirror-Updater/1.0");
         _httpClient.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));

@@ -49,7 +49,7 @@ public partial class PreviewIpaInstallWindow : IPhoneMirror.UI.Controls.RoundedW
         IpaSigningProfile[] profiles;
         try
         {
-            profiles = _profiles.Load().Where(profile => profile.IsFor(_udid))
+            profiles = _profiles.Load().Where(profile => profile.IsFor(_udid) && profile.Mode != "apple_id")
                 .OrderByDescending(profile => profile.IsDefault)
                 .ThenBy(profile => profile.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             _profileReadFailed = false;

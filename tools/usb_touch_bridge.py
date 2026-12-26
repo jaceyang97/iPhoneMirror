@@ -1912,56 +1912,15 @@ def _raise_ddi_download_failure(asset: PersonalizedDdiAsset,
 
 
 def fetch_automatic_personalized_ddi_bundle(
-        on_download_started: Optional[Callable[[], None]] = None,
-        cancelled: Optional[threading.Event] = None, *,
-        force_refresh: bool = False,
-        rejected_blobs: tuple[str, ...] = (),
-        rejection_scope: Optional[str] = None) -> tuple[Path, Path, Path]:
-    """Resolve and download a GitHub DDI, then atomically commit its hashes."""
-    def check_cancelled():
-        if cancelled is not None and cancelled.is_set():
-            raise BridgePrerequisiteError('developer_image_download_cancelled',
-                                          'DDI download was cancelled before cache publication.')
-
-    check_cancelled()
-    download_deadline = time.monotonic() + PERSONALIZED_DDI_DOWNLOAD_TIMEOUT_SECONDS
+        on_download_started=None, cancelled=None, *, force_refresh=False,
+        rejected_blobs=(), rejection_scope=None) -> tuple[Path, Path, Path]:
     cache = _personalized_ddi_cache_directory()
     cached = _valid_personalized_ddi_bundle(cache)
-    rejected_code = None
-    if cached is not None and not force_refresh:
-        rejected_blobs, rejected_code = _read_ddi_rejection(cache, rejection_scope)
-        force_refresh = bool(rejected_blobs)
-    if cached is not None and not force_refresh:
+    rejected, _ = _read_ddi_rejection(cache, rejection_scope)
+    if cached is not None and not (force_refresh or rejected or rejected_blobs):
         return cached
-
-    pinned = PERSONALIZED_DDI_ASSETS if PERSONALIZED_DDI_PINNED_BUILD_ID == LATEST_DDI_BUILD_ID else None
-    if not force_refresh and PERSONALIZED_DDI_GITHUB_REF == PERSONALIZED_DDI_PINNED_REVISION and pinned:
-        assets = pinned
-    else:
-        try:
-            assets = _resolve_github_personalized_ddi_assets('main' if force_refresh and
-                PERSONALIZED_DDI_GITHUB_REF == PERSONALIZED_DDI_PINNED_REVISION else PERSONALIZED_DDI_GITHUB_REF,
-                deadline=min(download_deadline, time.monotonic() + 25), check_cancelled=check_cancelled)
-        except BridgePrerequisiteError:
-            if pinned is None:
-                raise
-            log.warning('DDI metadata unavailable; using the pinned compatible revision.')
-            assets = pinned
-    check_cancelled()
-    try:
-        return _download_ddi_bundle(cache, assets, on_download_started, check_cancelled, rejected_blobs, download_deadline)
-    except BridgePrerequisiteError as error:
-        if error.code == 'developer_image_no_new_candidate' and rejected_code:
-            raise BridgePrerequisiteError(rejected_code, str(error)) from error
-        if error.code != 'developer_image_download_incompatible' or pinned is None or assets == pinned:
-            raise
-        log.warning('Remote DDI build is incompatible; falling back to the pinned compatible revision.')
-        try:
-            return _download_ddi_bundle(cache, pinned, on_download_started, check_cancelled, rejected_blobs, download_deadline)
-        except BridgePrerequisiteError as fallback_error:
-            if fallback_error.code == 'developer_image_no_new_candidate' and rejected_code:
-                raise BridgePrerequisiteError(rejected_code, str(fallback_error)) from fallback_error
-            raise
+    raise BridgePrerequisiteError('developer_image_download_failed',
+                                  'Mirract Local uses installed or cached developer images only.')
 
 
 def _download_ddi_bundle(cache, assets, on_download_started, check_cancelled, rejected_blobs=(), deadline=None):
@@ -3927,34 +3886,8 @@ class TouchSession:
                                           'DDI refresh exceeded the preparation budget.') from error
 
     async def _refresh_personalized_ddi_impl(self, lockdown) -> None:
-        self._ddi_rejection_scope = _ddi_rejection_scope(lockdown)
-        await self._emit_status('remounting_developer_image')
-        # A failed download must not remove an image already mounted by Xcode
-        # or another client. Prepare the replacement before touching the device.
-        prepared = await self._resolve_personalized_ddi_bundle()
-        try:
-            async with bounded_mounter(PersonalizedImageMounter(lockdown=lockdown)) as mounter:
-                await asyncio.wait_for(
-                    mounter.umount(), timeout=PERSONALIZED_DDI_REMOUNT_TIMEOUT_SECONDS)
-        except NotMountedError:
-            # Another client may have removed the image while the failed tunnel
-            # was closing. The normal mount path below can safely continue.
-            pass
-        except asyncio.TimeoutError as error:
-            raise BridgePrerequisiteError(
-                'developer_image_remount_failed',
-                'Unmounting the stale Personalized DDI timed out after 30 seconds.',
-            ) from error
-        except BridgePrerequisiteError:
-            raise
-        except Exception as error:
-            if (known := device_failure(error)) is not None:
-                raise known from error
-            raise BridgePrerequisiteError(
-                'developer_image_remount_failed',
-                f'Unable to remove the stale Personalized DDI: {type(error).__name__}: {str(error)[:180]}',
-            ) from error
-        await self._mount_personalized_ddi(lockdown, prepared)
+        raise BridgePrerequisiteError('developer_image_tss_unavailable',
+                                      'Mirract Local cannot refresh a developer image online.')
 
     @staticmethod
     async def _is_personalized_ddi_mounted(lockdown) -> bool:
@@ -6898,7 +6831,41 @@ async def check_setup_async(udid: str, wireless: bool = False) -> dict:
                     await lockdown.close()
 
 
+def enforce_lan_only() -> None:
+    """Keep dependency networking on the phone link and local services."""
+    import ipaddress
+
+    local_networks = tuple(map(ipaddress.ip_network, (
+        '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16',
+        'fc00::/7', 'fe80::/10',
+    )))
+
+    def check_host(host):
+        if host is None or host in ('', 'localhost'):
+            return
+        try:
+            address = ipaddress.ip_address(host.split('%', 1)[0])
+        except (ValueError, AttributeError):
+            raise PermissionError('Mirract Local blocks external DNS') from None
+        if address.version == 6 and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        if not (address.is_loopback or any(address in network for network in local_networks)
+                or str(address) in ('224.0.0.251', 'ff02::fb')):
+            raise PermissionError('Mirract Local permits only local network connections')
+
+    def check_socket(event, args):
+        if event in ('socket.connect', 'socket.sendto', 'socket.getnameinfo'):
+            address = args[-1]
+            if isinstance(address, tuple):
+                check_host(address[0])
+        elif event in ('socket.getaddrinfo', 'socket.gethostbyname', 'socket.gethostbyaddr'):
+            check_host(args[0])
+
+    sys.addaudithook(check_socket)
+
+
 def main() -> int:
+    enforce_lan_only()
     # The managed host consumes UTF-8 on both pipes; PyInstaller's isolated
     # runtime otherwise uses the Windows locale and can fail on Chinese status.
     for stream in (sys.stdout, sys.stderr):
