@@ -18,6 +18,23 @@ private IPv4 or loopback address. Screenshot, recording, and transfer options
 retain their existing local destinations. Local settings are stored in the
 current user's `%LOCALAPPDATA%\MirractLocal` directory.
 
+## USB CLI and Codex skill
+
+The CLI and skill live together in [`skills/mirract`](../skills/mirract). With
+Mirract running and Automation API enabled, run these commands from the repo root.
+
+```powershell
+$cli = '.\skills\mirract\scripts\mirract.ps1'
+pwsh -NoProfile -File $cli doctor
+pwsh -NoProfile -File $cli screenshot --out screen.png
+```
+
+Install the skill directory at `~/.agents/skills/mirract` and invoke `$mirract`
+in Codex. Keep edits to the CLI and skill in this repository.
+
+This branch routes Indigo touch to the selected iPhone Duo panel. Build the
+bridge from this checkout for inner-screen touch support.
+
 Build from this branch with the project toolchain described in the
 [upstream build guide](DEVELOPMENT.md). The Python bridge and driver tool must
 come from the same checkout as the desktop application.

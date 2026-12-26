@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mirract USB"
+  short_description: "通过 Mirract 查看有线连接的 iPhone 或 iPad，并按需点击或滑动"
+  default_prompt: "用 $mirract 查看 USB 连接的手机当前屏幕。"

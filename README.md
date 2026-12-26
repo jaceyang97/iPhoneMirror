@@ -26,6 +26,8 @@
 
 Mirract is an open-source iPhone / iPad mirroring tool for Windows. Connect over USB or local-network AirPlay to bring video and system audio to your computer, then add mouse and keyboard control, independent windows, recording, or streaming as needed. Mirroring media is processed locally, with no cloud relay.
 
+This fork's `lan-only` branch includes the [USB CLI and Codex skill](docs/MIRRACT_LOCAL.md#usb-cli-and-codex-skill).
+
 ## Community
 
 Join our QQ group to share your experience, ask questions, and discuss feature ideas.
