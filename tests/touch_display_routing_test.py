@@ -47,6 +47,21 @@ class TouchDisplayRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(2, display.id)
         self.assertEqual(1, bridge._select_touch_display({'displays': None}, None, None).id)
 
+    async def test_indigo_targets_duo_panel_when_old_ddi_reports_duplicate_sizes(self):
+        displays = {'displays': [COVER, dict(INNER, currentMode=COVER['currentMode'])]}
+        indigo = bridge.IndigoTouchService(self.session.rsd)
+        indigo._service = SimpleNamespace(send_request=AsyncMock())
+        for size, target in (((2853, 2007), 2), ((1398, 2034), 1)):
+            with self.subTest(size=size):
+                panel = bridge._select_touch_display(displays, None, size, duo=True)
+                self.session.rsd._bridge_touch_display = panel
+                await indigo.send_touch(.5, .5, indigo.START)
+                self.assertEqual(target, indigo._service.send_request.await_args.args[0]['payload']['target'])
+
+        self.session.rsd._bridge_touch_display = bridge.TouchDisplay()
+        await indigo.send_touch(.5, .5, indigo.START)
+        self.assertEqual(0, indigo._service.send_request.await_args.args[0]['payload']['target'])
+
     async def test_touch_surface_is_connection_local_for_send_keepalive_and_cleanup(self):
         hid = SimpleNamespace(SERVICE_NAME='universalhid', list_connected_services=AsyncMock(return_value=SURFACES),
                               send_report=AsyncMock(), send_keyboard=AsyncMock())

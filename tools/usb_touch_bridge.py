@@ -371,17 +371,38 @@ def _display_aspect(size) -> Optional[float]:
     return min(size) / max(size)
 
 
-def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *, warn: bool = True) -> TouchDisplay:
+DUO_PRODUCT = 'iPhone19,4'
+DUO_PANEL_ASPECTS = {1: 1398 / 2034, 2: 1878 / 2670}
+
+
+def _duo_preview_panel(preview_size) -> Optional[int]:
+    aspect = _display_aspect(preview_size)
+    if aspect is None:
+        return None
+    return next((panel_id for panel_id, nominal_aspect in DUO_PANEL_ASPECTS.items()
+                 if abs(aspect - nominal_aspect) <= .0055), None)
+
+
+def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *, warn: bool = True,
+                          duo: bool = False) -> TouchDisplay:
     displays = info.get('displays') if isinstance(info, dict) else None
     panels = [panel for panel in (displays if isinstance(displays, list) else []) if isinstance(panel, dict)
               and not panel.get('external') and isinstance(panel.get('displayId'), int)
               and not isinstance(panel.get('displayId'), bool) and panel['displayId'] > 0]
-    multiple = len(panels) > 1
+    # Duo metadata can omit one panel or report the same dimensions for both.
+    # Preserve the advertised UUIDs and do not invent explicit user targets.
+    duo_ids = duo and all(panel['displayId'] in DUO_PANEL_ASPECTS for panel in panels)
+    if duo_ids and display_id is None:
+        advertised = {panel['displayId'] for panel in panels}
+        panels.extend({'displayId': panel_id} for panel_id in DUO_PANEL_ASPECTS if panel_id not in advertised)
+    multiple = len(panels) > 1 or (duo_ids and display_id is not None)
     active = [panel for panel in panels if panel.get('active') is True]
     lit = [panel for panel in panels if isinstance(panel.get('backlightState'), str)
            and panel['backlightState'].casefold() not in ('', 'off', 'unknown')]
     tracked = display_id is None and multiple and (len(active) == 1 or len(lit) == 1)
     primary = next((panel for panel in panels if panel.get('primary') is True), None)
+    if duo_ids:
+        primary = next((panel for panel in panels if panel['displayId'] == 1), primary)
     matched_preview = False
     if display_id is not None:
         selected = next((panel for panel in panels if panel['displayId'] == display_id), None)
@@ -389,10 +410,13 @@ def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *
             raise BridgePrerequisiteError('touch_surface_unavailable', 'The selected display was not advertised.')
     elif len(active) == 1 or len(lit) == 1:
         selected = active[0] if len(active) == 1 else lit[0]
+    elif duo_ids and (preview_panel := _duo_preview_panel(preview_size)) is not None:
+        selected = next(panel for panel in panels if panel['displayId'] == preview_panel)
+        matched_preview = True
     else:
         aspect = _display_aspect(preview_size)
         candidates = []
-        if multiple and aspect is not None:
+        if multiple and aspect is not None and not duo_ids:
             for panel in panels:
                 mode = panel.get('currentMode')
                 panel_aspect = _display_aspect(mode.get('size') if isinstance(mode, dict) else None)
@@ -2332,9 +2356,13 @@ class IndigoTouchService(IndigoHIDService):
                 'pointOne': {'x': float(x), 'y': float(y)},
                 'eventType': XpcUInt64Type(event),
                 'edge': XpcUInt64Type(edge),
-                'target': XpcUInt64Type(0),  # Main screen
+                'target': XpcUInt64Type(self._digitizer_target()),
             },
         })
+
+    def _digitizer_target(self) -> int:
+        display = _touch_display(getattr(self, 'rsd', None))
+        return display.id if display.multiple_panels or display.id != 1 else 0
 
     async def close(self) -> None:
         # dtuhidd dispatches asynchronously and can drop the last release if
@@ -2684,6 +2712,7 @@ class TouchSession:
         self.ddi_dir = ddi_dir
         self._requested_display_id = display_id
         self._preview_size = preview_size
+        self._indigo_inverted = False
         self._touch_orientation = None
         self._gesture_inverted = False
         self._mux_checkpoint = None
@@ -3999,14 +4028,16 @@ class TouchSession:
             except Exception as error:
                 log.info('Touch display information unavailable: %s', type(error).__name__)
         self.rsd._bridge_touch_display = _select_touch_display(
-            info, self._requested_display_id, self._preview_size)
+            info, self._requested_display_id, self._preview_size,
+            duo=getattr(self.rsd, 'product_type', None) == DUO_PRODUCT)
 
     async def _monitor_touch_panel(self, display: TouchDisplay) -> None:
         while True:
             await asyncio.sleep(1)
             try:
                 info = await _read_touch_displays(self.rsd)
-                selected = _select_touch_display(info, None, self._preview_size, warn=False)
+                selected = _select_touch_display(info, None, self._preview_size, warn=False,
+                                                 duo=getattr(self.rsd, 'product_type', None) == DUO_PRODUCT)
             except Exception as error:
                 log.debug('Touch display poll failed: %s', type(error).__name__)
                 continue
@@ -4776,8 +4807,14 @@ class TouchSession:
         if self.auth_mode == 'indigo':
             capabilities = [capability for capability in CAPABILITIES
                             if capability != 'iphoneMirror.native_keyboard.v1']
-        elif _touch_display(self.rsd).multiple_panels and self._requested_display_id is None:
-            capabilities = [*capabilities, TOUCH_DISPLAY_PREVIEW_CAPABILITY]
+        display = _touch_display(self.rsd)
+        if display.multiple_panels:
+            selection = ('explicit' if self._requested_display_id is not None else
+                         'active' if display.tracks_active_panel else 'preview' if display.matched_preview else 'primary')
+            log.info('touch_display panel=%s display_id=%d selection=%s preview=%s auth_mode=%s',
+                     display.panel, display.id, selection, self._preview_size, self.auth_mode)
+            if self._requested_display_id is None:
+                capabilities = [*capabilities, TOUCH_DISPLAY_PREVIEW_CAPABILITY]
         await self.ipc.emit({
             'event': 'ready', 'protocol': PROTOCOL_VERSION,
             'capabilities': capabilities, 'udid': self.udid, 'rateHz': self.rate_hz,
@@ -6427,11 +6464,17 @@ class TouchSession:
                                                  'message': 'RSD did not publish Indigo HID.'})
                             return
                     event = IndigoTouchService.START
+                    self._indigo_inverted = (_touch_display(self.rsd).panel == 'inner' and
+                                             self._touch_orientation in (1, 4))
+                    if self._indigo_inverted:
+                        x, y = 1 - x, 1 - y
                     edge = IndigoTouchService.starting_edge(x, y)
                 else:
                     if pointer_id != contact[0] or action == 'down':
                         continue
                     event = IndigoTouchService.END if action == 'up' else IndigoTouchService.POSITION
+                    if self._indigo_inverted:
+                        x, y = 1 - x, 1 - y
                     edge = contact[3]
 
                 # Keep the last attempted position if the transport dies just
